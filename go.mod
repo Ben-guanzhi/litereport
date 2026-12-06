@@ -2,6 +2,8 @@ module litereport
 
 go 1.26.0
 
+toolchain go1.27.4
+
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.48.0
 	github.com/go-sql-driver/mysql v1.8.1
