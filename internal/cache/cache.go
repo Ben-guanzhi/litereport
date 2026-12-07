@@ -19,20 +19,20 @@ type lruEntry struct {
 
 // Cache 简单的并发安全 TTL 缓存（LRU 淘汰 + TTL + 容量上限）。
 type Cache struct {
-	mu          sync.RWMutex
-	max         int
-	items       map[string]*list.Element // key -> list.Element (value holds lruEntry)
-	lru         *list.List               // 存储 lruEntry 的双向链表（最近最少使用）
-	expires     map[string]time.Time     // key -> 过期时间
+	mu      sync.RWMutex
+	max     int
+	items   map[string]*list.Element // key -> list.Element (value holds lruEntry)
+	lru     *list.List               // 存储 lruEntry 的双向链表（最近最少使用）
+	expires map[string]time.Time     // key -> 过期时间
 }
 
 // New 创建新缓存。
 func New() *Cache {
 	return &Cache{
-		max:       defaultMaxEntries,
-		items:     make(map[string]*list.Element),
-		lru:       list.New(),
-		expires:   make(map[string]time.Time),
+		max:     defaultMaxEntries,
+		items:   make(map[string]*list.Element),
+		lru:     list.New(),
+		expires: make(map[string]time.Time),
 	}
 }
 
