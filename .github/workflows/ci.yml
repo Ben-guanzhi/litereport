@@ -24,7 +24,12 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test -count=1 -race ./...
+        run: go test -count=1 -race -covermode=atomic -coverprofile=coverage.out ./...
+      - name: coverage floor（EVOLVE-BASELINE B8，下限只升不降）
+        run: |
+          pct=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')
+          echo "总覆盖率 ${pct}%（下限 5.0，批次 D 设定）"
+          awk "BEGIN{exit !(${pct}+0 >= 5.0)}" || { echo "::error::覆盖率 ${pct}% 低于下限 5.0%"; exit 1; }
       - name: Build
         run: go build -o litereport .
       - name: govulncheck
