@@ -40,7 +40,10 @@ type Manager struct {
 
 func NewManager(secret string, sessionHours int, users []User, apiTokens []string) *Manager {
 	if secret == "" {
-		secret = "litereport-default-secret-change-me"
+		// secret 既是 JWT 签名密钥，也是 EncryptDSN 的密钥派生源。随机值会让已存储的
+		// 数据源 DSN 永久无法解密，因此这里不能让步：config.Validate 已在启动前拦截，
+		// 走到这里说明调用方绕过了配置校验，属于编程错误。
+		panic("auth.NewManager: secret 为空（config.Validate 应在启动前拦截）")
 	}
 	if sessionHours <= 0 {
 		sessionHours = 24
