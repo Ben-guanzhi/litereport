@@ -3,6 +3,10 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,16 +108,14 @@ type Config struct {
 func (c *Config) AuthEnabled() bool { return c.Auth.Enabled == nil || *c.Auth.Enabled }
 
 // Default 返回零配置可运行的默认配置：内置 sqlite 本地库。
+// 不含任何凭据：auth.secret / auth.users / auth.api_tokens 必须由 config.yaml 提供，
+// 缺失时 Load 拒绝启动（见 Validate）。
 func Default() *Config {
 	c := &Config{
 		Server: Server{Port: 8085},
 		Meta:   Meta{Type: "sqlite", DSN: "./data/litereport.db"},
-		Auth: AuthCfg{
-			SessionHours: 24,
-			Users:        []UserCfg{{Name: "admin", Password: "admin123", Role: "admin"}},
-			APITokens:    []string{"demo-token-123"},
-		},
-		Query: QueryCfg{TimeoutSeconds: 30},
+		Auth:   AuthCfg{SessionHours: 24},
+		Query:  QueryCfg{TimeoutSeconds: 30},
 		RateLimit: RateLimitCfg{
 			PublicRPS: 20, PublicBurst: 40,
 			AdminRPS: 200, AdminBurst: 400,
@@ -127,20 +129,52 @@ func Default() *Config {
 	return c
 }
 
-// Load 读取 yaml 配置；文件不存在时使用默认配置。
+// Validate 校验凭据完整性。
+// secret 既是 JWT 签名密钥，也是数据源 DSN 的加密密钥派生源（auth.deriveKey），
+// 因此无论鉴权是否开启都必须显式配置——否则已加密的数据源口令可被公开密钥解密。
+func (c *Config) Validate() error {
+	if strings.TrimSpace(c.Auth.Secret) == "" {
+		return errors.New("auth.secret 未配置：它同时是 JWT 签名密钥与数据源 DSN 加密密钥的派生源，必须显式配置（运行 `litereport init` 生成随机值）")
+	}
+	if !c.AuthEnabled() {
+		return nil
+	}
+	if len(c.Auth.Users) == 0 {
+		return errors.New("auth.users 为空：鉴权已开启但没有任何登录用户（运行 `litereport init` 生成，或显式设 auth.enabled=false 关闭鉴权）")
+	}
+	for i, u := range c.Auth.Users {
+		if strings.TrimSpace(u.Name) == "" {
+			return fmt.Errorf("auth.users[%d] 缺少 name", i)
+		}
+		if u.Password == "" {
+			return fmt.Errorf("auth.users[%d] (%s) 缺少 password", i, u.Name)
+		}
+	}
+	for i, t := range c.Auth.APITokens {
+		if strings.TrimSpace(t) == "" {
+			return fmt.Errorf("auth.api_tokens[%d] 为空字符串", i)
+		}
+	}
+	return nil
+}
+
+// Load 读取 yaml 配置并校验凭据；文件不存在或凭据不完整时拒绝启动。
 func Load(path string) (*Config, error) {
-	c := Default()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return c, nil
+			return nil, fmt.Errorf("配置文件 %s 不存在：运行 `litereport init` 生成一份带随机凭据的配置", path)
 		}
 		return nil, err
 	}
+	c := Default()
 	if err := yaml.Unmarshal(b, c); err != nil {
 		return nil, err
 	}
 	c.normalize()
+	if err := c.Validate(); err != nil {
+		return nil, fmt.Errorf("配置文件 %s 校验失败: %w", path, err)
+	}
 	return c, nil
 }
 
@@ -164,9 +198,6 @@ func (c *Config) normalize() {
 			r = "admin"
 		}
 		c.Auth.Users[i].Role = r
-	}
-	if len(c.Auth.Users) == 0 {
-		c.Auth.Users = []UserCfg{{Name: "admin", Password: "admin123", Role: "admin"}}
 	}
 	// 查询超时默认 30s
 	if c.Query.TimeoutSeconds == 0 {
@@ -244,3 +275,120 @@ type SmtpCfg struct {
 	From       string `yaml:"from"`
 	AlertEmail string `yaml:"alert_email"` // 推送失败告警收件箱（空=不告警）
 }
+
+// Credentials 首次初始化生成的随机凭据，仅在 init 时打印一次。
+type Credentials struct {
+	AdminUser     string
+	AdminPassword string
+	APIToken      string
+	Secret        string
+}
+
+// Init 生成一份带随机凭据的配置文件（权限 0600）。
+// 已存在且 force=false 时拒绝覆盖。
+func Init(path string, force bool) (*Credentials, error) {
+	if _, err := os.Stat(path); err == nil && !force {
+		return nil, fmt.Errorf("%s 已存在；确认要重新生成请加 --force（注意：更换 secret 会使已加密的数据源 DSN 无法解密）", path)
+	}
+	secret, err := randomToken(32)
+	if err != nil {
+		return nil, err
+	}
+	password, err := randomToken(16)
+	if err != nil {
+		return nil, err
+	}
+	token, err := randomToken(24)
+	if err != nil {
+		return nil, err
+	}
+	body := fmt.Sprintf(configTemplate, secret, password, token)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		return nil, err
+	}
+	return &Credentials{
+		AdminUser:     "admin",
+		AdminPassword: password,
+		APIToken:      token,
+		Secret:        secret,
+	}, nil
+}
+
+func randomToken(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// configTemplate 的三个占位符依次为 secret / admin 密码 / API Token。
+const configTemplate = `# LiteReport 平台配置（由 ` + "`litereport init`" + ` 生成，请妥善保管下列凭据）
+server:
+  port: 8085
+
+# ── 鉴权 ──
+# secret 既是 JWT 签名密钥，也是数据源 DSN 的加密密钥派生源：
+# 更换它会使已加密的数据源口令无法解密，轮换前请先重新录入数据源。
+auth:
+  enabled: true
+  secret: "%s"
+  session_hours: 24
+  users:
+    - name: admin
+      password: "%s"   # 支持 bcrypt 哈希（$2 前缀自动识别）
+  api_tokens:
+    - "%s"
+
+# ── 查询执行 ──
+query:
+  timeout_seconds: 30
+
+# ── 限流（令牌桶，按客户端 IP）──
+ratelimit:
+  public_rps: 20
+  public_burst: 40
+  admin_rps: 200
+  admin_burst: 400
+  login_per_min: 10
+
+# ── 安全 ──
+# 仅当直连对端是下列可信反向代理时才解析 X-Forwarded-For
+security:
+  # trusted_proxies: ["127.0.0.1"]
+
+# ── 数据保留（天，0 = 永久保留）──
+retention:
+  audit_days: 180
+  sql_history_days: 90
+  version_days: 180
+  chat_days: 90
+
+# 元数据库：存放报表配置（头表/字段明细/参数表）
+# type 支持: sqlite | mysql | postgresql | oracle
+meta:
+  type: sqlite
+  dsn: ./data/litereport.db
+
+# 动态数据源：报表查询/保存数据的目标库（local 固定指向元数据库）
+datasources:
+  - key: local
+    name: 本地库
+    type: sqlite
+    dsn: ./data/litereport.db
+
+# ── AI 生成 SQL（OpenAI 兼容接口，可选）──
+ai:
+  base_url: ""
+  api_key: ""
+  model: gpt-4o-mini
+
+# ── 邮件服务（定时推送用，可选）──
+smtp:
+  host: ""
+  port: 587
+  username: ""
+  password: ""
+  from: "litereport@example.com"
+  alert_email: ""
+`

@@ -11,7 +11,6 @@ RUN adduser -D -u 10001 litereport
 WORKDIR /app
 COPY --from=builder /litereport /app/litereport
 COPY web /app/web
-COPY config.yaml /app/config.yaml
 RUN mkdir -p /app/data && chown -R litereport:litereport /app
 USER litereport
 EXPOSE 8085

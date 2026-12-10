@@ -83,9 +83,6 @@ func NewServer(cfg *config.Config, mgr *dbx.Manager, webRoot string) *Server {
 	s.limPublic = rlMgr.Bucket("public", cfg.RateLimit.PublicRPS, cfg.RateLimit.PublicBurst, int(cfg.RateLimit.PublicRPS)*60)
 	s.limAdmin = rlMgr.Bucket("admin", cfg.RateLimit.AdminRPS, cfg.RateLimit.AdminBurst, int(cfg.RateLimit.AdminRPS)*60)
 	s.limLogin = rlMgr.Bucket("login", cfg.RateLimit.LoginPerMin/60, 5, int(cfg.RateLimit.LoginPerMin))
-	if cfg.Auth.Secret == "" {
-		log.Printf("[auth] 未配置 auth.secret，使用内置默认签名密钥（生产环境请在 config.yaml 中修改）")
-	}
 	if !s.authEnabled {
 		log.Printf("[auth] 鉴权已关闭（auth.enabled=false），所有接口匿名可访问")
 	}

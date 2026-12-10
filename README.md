@@ -6,9 +6,10 @@
 
 ```bash
 go build -o litereport.exe .        # 或 go run .
+./litereport init                   # 首次必须：生成带随机凭据的 config.yaml（凭据仅打印一次）
 ./litereport.exe                    # 默认 http://localhost:8085
 
-> 默认登录账号 `admin / admin123`（config.yaml 的 auth 段可修改/关闭）；公共接口携带 `X-API-Token: demo-token-123` 或登录会话调用。
+> 登录账号 / 密码 / API Token / JWT secret 由 `litereport init` 随机生成并打印一次，请立即保存；本项目不再内置任何默认凭据，缺失 config.yaml 或凭据不完整时拒绝启动。公共接口携带 `X-API-Token: <init 打印的 token>` 或登录会话调用。
 ```
 
 首次启动自动初始化元数据表、示例表（`demo`、`sys_log`）和 3 个示例报表（测试大数据 / 在线测试报表 / 统在线用户）。
@@ -49,23 +50,23 @@ go build -o litereport.exe .        # 或 go run .
 
 ```bash
 # 查询（like 过滤 + 排序）
-curl -H "X-API-Token: demo-token-123" "http://localhost:8085/online/cgreport/api/getData/demo_report?pageNo=1&pageSize=10&name=王&column=punch_time&order=desc"
+curl -H "X-API-Token: $API_TOKEN" "http://localhost:8085/online/cgreport/api/getData/demo_report?pageNo=1&pageSize=10&name=王&column=punch_time&order=desc"
 
 # ${sex} 报表参数（不传则用默认值）
-curl -H "X-API-Token: demo-token-123" "http://localhost:8085/online/cgreport/api/getData/ces_app_rep001?sex=男"
+curl -H "X-API-Token: $API_TOKEN" "http://localhost:8085/online/cgreport/api/getData/ces_app_rep001?sex=男"
 
 # 保存（新增，自动生成id）
-curl -X POST -H "X-API-Token: demo-token-123" http://localhost:8085/online/cgreport/api/saveData/demo_report \
+curl -X POST -H "X-API-Token: $API_TOKEN" http://localhost:8085/online/cgreport/api/saveData/demo_report \
   -H "Content-Type: application/json" \
   -d '{"data":{"name":"新用户","sex":"男","age":25,"salary_money":888.88}}'
 
 # 保存（更新指定id）
-curl -X POST -H "X-API-Token: demo-token-123" http://localhost:8085/online/cgreport/api/saveData/demo_report \
+curl -X POST -H "X-API-Token: $API_TOKEN" http://localhost:8085/online/cgreport/api/saveData/demo_report \
   -H "Content-Type: application/json" \
   -d '{"data":{"id":"demo0001","name":"小王1","age":29}}'
 
 # 删除
-curl -X POST -H "X-API-Token: demo-token-123" http://localhost:8085/online/cgreport/api/deleteData/demo_report \
+curl -X POST -H "X-API-Token: $API_TOKEN" http://localhost:8085/online/cgreport/api/deleteData/demo_report \
   -H "Content-Type: application/json" -d '{"ids":["demo0009"]}'
 ```
 
@@ -103,7 +104,7 @@ datasources:                # 动态数据源（报表查询/保存的目标库�
 
 ```
 main.go                     启动：配置 → 连接 → 建表/种子 → 路由 → HTTP
-internal/config             yaml 配置（默认零配置可运行）
+internal/config             yaml 配置（凭据必须显式配置，缺失或不完整时拒绝启动）
 internal/dbx                多数据库方言层：占位符重写(?→$n/:n)、分页包装、类型映射、
                             标识符校验/引用、连接池管理（按数据源懒加载）
 internal/store              元数据存储（头表/字段/参数 CRUD，事务）
@@ -132,7 +133,7 @@ web/                        纯 HTML/CSS/JS：index(配置) cgreport(AUTO在线�
 
 ## 安全设计
 
-**鉴权（auth）**：管理端需登录（默认 `admin / admin123`，会话为 HttpOnly Cookie + JWT HS256，可配 `session_hours`；密码支持 bcrypt 哈希）。公共接口两种通行方式：登录会话 或 API Token（请求头 `X-API-Token` 或 `?token=`，配置于 `auth.api_tokens`）。页面未登录访问 302 跳转登录页，API 返回 401。
+**鉴权（auth）**：管理端需登录（账号密码由 `litereport init` 随机生成，会话为 HttpOnly Cookie + JWT HS256，可配 `session_hours`；密码支持 bcrypt 哈希）。公共接口两种通行方式：登录会话 或 API Token（请求头 `X-API-Token` 或 `?token=`，配置于 `auth.api_tokens`）。页面未登录访问 302 跳转登录页，API 返回 401。`auth.secret` 同时是数据源 DSN 的加密密钥派生源，因此即使 `auth.enabled=false` 也必须配置——更换它会使已录入的数据源口令无法解密。
 
 **查询超时（query）**：`timeout_seconds`（默认30s）贯穿全部 SQL 执行，慢 SQL 自动中断并返回友好提示，不会拖垮连接池。
 
@@ -209,7 +210,7 @@ web/                        纯 HTML/CSS/JS：index(配置) cgreport(AUTO在线�
 
 上线前逐项确认：
 
-1. **修改默认凭据**：`auth.users` 的 admin 密码（支持 bcrypt 哈希）、`auth.secret`（JWT 签名密钥）、`auth.api_tokens`（公共接口 Token，建议定期轮换）。
+1. **保管随机凭据**：`litereport init` 打印的 admin 密码、`auth.secret`（JWT 签名密钥兼数据源 DSN 加密密钥）、`auth.api_tokens`（公共接口 Token，建议定期轮换）只打印一次，需立即存入密钥管理器。仓库不再内置默认凭据，但已部署实例若曾用旧默认值运行过，须轮换全部三项。
 2. **数据源最小权限**：报表/表单所用的数据库账号只授予必要表的 SELECT（表单场景再加 INSERT/UPDATE/DELETE），禁止 DDL 与管理权限。
 3. **反向代理与客户端 IP**：经 nginx 等代理部署时，在 `security.trusted_proxies` 填写代理 IP，限流与审计日志才会记录真实客户端 IP；未配置时一律取直连地址，X-Forwarded-For 不被信任。
 4. **会话有效期**：`auth.session_hours` 同时控制令牌过期与 Cookie 寿命，按安全要求收紧。

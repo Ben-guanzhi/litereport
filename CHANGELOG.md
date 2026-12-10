@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 安全（破坏性变更）
+
+- 移除全部内置默认凭据：不再提供 `admin / admin123`、`demo-token-123` 与内置 JWT 签名密钥。`config.Default()` 不再携带任何凭据，`config.Load()` 在配置文件缺失或凭据不完整时**拒绝启动**（原先静默回落到公开凭据）。
+- `auth.secret` 改为始终必填（含 `auth.enabled=false` 时）：它同时是数据源 DSN 的加密密钥派生源，留空会使已加密的数据源口令可被公开密钥解密。`auth.NewManager` 对空 secret 直接 panic，不再回落硬编码值。
+- 新增 `litereport init [--force]`：生成带随机 secret / admin 密码 / API Token 的 `config.yaml`（权限 0600），凭据仅打印一次。已存在时拒绝覆盖；`--force` 会更换 secret，导致已录入的数据源口令无法解密。
+- `config.yaml` 从版本库移除并加入 `.gitignore`（原先随仓库分发默认凭据，且被 Dockerfile `COPY` 进镜像）。Docker 镜像不再内置配置，需挂载。
+- `docker-compose.yml` 的 `MYSQL_ROOT_PASSWORD` 由硬编码 `123456` 改为必填环境变量。
+- **升级须轮换**：曾以旧默认值运行过的实例，admin 密码、JWT secret、API Token 三项均已公开，必须全部轮换；更换 secret 后需重新录入数据源。
+
 ### 新增
 
 - 报表分享链接：按报表生成免登录只读访问地址（可选有效期、随时撤销），仅开放查询/导出白名单动作。

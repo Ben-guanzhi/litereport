@@ -93,7 +93,7 @@ Content-Type: application/json
       <p class="mb12">multipart/form-data，文件字段名 <code class="mono">file</code>（.xlsx，≤5MB）。
         <b>首行为表头，按报表字段名匹配（大小写不敏感，未知列忽略）</b>；数据行批量写回（事务，任一行失败整体回滚）。
         行内 <code class="mono">id</code> 有值且存在则更新，否则新增。</p>
-      <pre class="code">curl -X POST -H "X-API-Token: demo-token-123"   -F "file=@数据.xlsx"   http://localhost:8085/online/cgreport/api/importExcel/demo_report
+      <pre class="code">curl -X POST -H "X-API-Token: $API_TOKEN"   -F "file=@数据.xlsx"   http://localhost:8085/online/cgreport/api/importExcel/demo_report
 
 // 响应 result: { "imported": 100 }</pre>
     </div>

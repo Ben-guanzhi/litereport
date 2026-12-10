@@ -1,3 +1,8 @@
+# 启动前必须：
+#   1. export MYSQL_ROOT_PASSWORD='<自定强口令>'
+#   2. 生成带随机凭据的 config.yaml（容器内外均可）：
+#        docker compose run --rm --no-deps -v "$PWD:/app" --entrypoint /app/litereport litereport init
+#      或在宿主机用二进制执行 `litereport init`，再按需修改 meta/datasources 段。
 services:
   litereport:
     build: .
@@ -14,14 +19,14 @@ services:
     image: mysql:8.4
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: "123456"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?请先设置 MYSQL_ROOT_PASSWORD 环境变量}"
       MYSQL_DATABASE: litereport
     ports:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p123456"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p\"$$MYSQL_ROOT_PASSWORD\""]
       interval: 5s
       timeout: 3s
       retries: 20

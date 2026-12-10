@@ -27,6 +27,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "init" {
+		if err := runInit(os.Args[2:]); err != nil {
+			log.Fatalf("初始化失败: %v", err)
+		}
+		return
+	}
 	cfg, err := config.Load("config.yaml")
 	if err != nil {
 		log.Fatalf("加载配置失败: %v", err)
@@ -145,6 +151,31 @@ func main() {
 		_ = d.Close()
 	}
 	slog.Info("已退出")
+}
+
+// runInit 生成带随机凭据的 config.yaml 并打印一次凭据。
+func runInit(args []string) error {
+	path := "config.yaml"
+	force := false
+	for _, a := range args {
+		switch a {
+		case "--force":
+			force = true
+		default:
+			return fmt.Errorf("未知参数 %q（用法：litereport init [--force]）", a)
+		}
+	}
+	cred, err := config.Init(path, force)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("已生成 %s（权限 0600）。以下凭据仅打印这一次，请立即妥善保存：\n\n", path)
+	fmt.Printf("  管理端账号 : %s\n", cred.AdminUser)
+	fmt.Printf("  管理端密码 : %s\n", cred.AdminPassword)
+	fmt.Printf("  API Token  : %s\n", cred.APIToken)
+	fmt.Printf("  JWT secret : %s\n\n", cred.Secret)
+	fmt.Printf("secret 同时用于加密数据源 DSN，丢失后已录入的数据源口令无法恢复。\n")
+	return nil
 }
 
 // loadDBDatasources 把元库中保存的动态数据源注册进连接管理器。

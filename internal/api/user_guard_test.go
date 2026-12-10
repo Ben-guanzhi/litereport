@@ -23,6 +23,10 @@ func TestUserManagementGuard(t *testing.T) {
 	cfg.Datasources[0].DSN = cfg.Meta.DSN
 	cfg.Server.Port = 0
 	cfg.RateLimit.LoginPerMin = 1000
+	// 凭据是测试夹具，不再由 config.Default() 提供
+	cfg.Auth.Secret = "guard-test-secret"
+	cfg.Auth.Users = []config.UserCfg{{Name: "admin", Password: "admin123", Role: "admin"}}
+	cfg.Auth.APITokens = []string{"demo-token-123"}
 
 	metaDB, err := dbx.Open(cfg.Meta.Type, cfg.Meta.DSN)
 	if err != nil {
